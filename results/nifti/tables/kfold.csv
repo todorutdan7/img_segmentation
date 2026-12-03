@@ -1,0 +1,5 @@
+Model,Input,Patients,Between folds,Tumour Dice / patient,median,Tumour IoU / patient,Tumour Dice global,Tumour IoU global,Tumour precision,Tumour recall,Liver Dice / patient,Liver IoU / patient,Liver Dice global,Lesions found,Half found,< 0.1 mL found,False pieces,Params (M),Min / epoch
+U-Net 2D,2D,131,0.447 ± 0.107,0.446,0.511,0.346,0.563,0.392,0.603,0.608,0.920,0.861,0.924,-,-,-,-,7.8,9.6
+"U-Net R50 2.5D, lr 1e-4",2.5D (3 slices),131,0.512 ± 0.065,0.512,0.609,0.408,0.719,0.561,0.823,0.649,0.938,0.891,0.940,702 (68%),464,68 of 284,708,32.5,10.9
+"U-Net R50 2.5D, lr 1e-4, liver crop","2.5D (3 slices), liver crop",131,0.546 ± 0.076,0.545,0.667,0.439,0.732,0.578,0.800,0.693,0.949,0.910,0.950,737 (71%),502,74 of 284,748,32.5,11.2
+"U-Net R50 2.5D, lr 1e-4, liver crop + flips","2.5D (3 slices), liver crop",131,0.575 ± 0.066,0.574,0.678,0.468,0.740,0.588,0.808,0.700,0.950,0.912,0.951,742 (72%),516,81 of 284,625,32.5,11.2

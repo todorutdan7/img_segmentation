@@ -92,6 +92,7 @@ python -m src.utils.view3d --volume 16 --nifti        # figures + .nii.gz for 3D
 python -m src.utils.gradcam --run runs/nifti/r50/<run>  # where the model looks for tumour
 python -m src.utils.case_figure 77 --compare 16       # one patient: slice, truth, tumour vs liver HU
 python -m src.utils.results                          # every run -> results/nifti/README.md
+python -m src.utils.tables                           # comparison tables -> results/nifti/tables/
 python -m src.utils.diagram --arch both              # drawings -> architecture/nifti/
 python -m src.utils.diagram_r50                      # the ResNet-50 ones
 ```
