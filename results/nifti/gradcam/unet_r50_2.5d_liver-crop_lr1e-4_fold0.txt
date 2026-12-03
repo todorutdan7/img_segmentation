@@ -1,0 +1,38 @@
+GRAD-CAM  unet_r50_2.5d_liver-crop_lr1e-4_fold0  (tumour class, Seg-Grad-CAM)
+Share of the heat on the true tumour / liver, against the share of the slice they cover.
+A model looking in the right place gives far more heat than area. 'missed' = no tumour
+predicted on that slice, so the map explains the true tumour region instead.
+Liver-crop run: every share is of the crop around the liver (what the model saw),
+not of the full slice, so tumour and liver cover more of it. Compare runs by heat
+against area (how many times more heat than area), not by the raw shares.
+
+heat on the tumour, per layer:
+patient      slice  tumour area          ResNet layer 3    bottleneck (layer 4)                 decoder
+volume-117     462        10.5%                     21%                     30%                     32%
+volume-77       77         0.9%                      5%                     14%                      3%
+volume-104     355         4.2%                      1%                      3%                      7%
+volume-125     217         0.1%                      0%                      0%                      0%
+volume-65      423         0.2%                      1%                      1%                      1%
+volume-67      126         0.1%                      0%                      0%                      0%   missed
+volume-35       60         0.8%                      2%                      2%                      1%
+volume-55      167         0.3%                      0%                      0%                      2%
+volume-70      286         2.1%                     12%                      8%                      9%
+volume-80      162         3.9%                     11%                     16%                     13%
+volume-48      146         3.5%                     12%                     31%                     14%
+volume-12      415         0.1%                      1%                      0%                      0%
+volume-58      167         0.1%                      0%                      0%                      0%   missed
+volume-128     529         4.5%                     23%                      7%                     18%
+volume-24      198         0.3%                      2%                      1%                      1%
+volume-116     583         8.7%                     23%                     11%                     10%   missed
+volume-95      506         0.2%                      0%                      0%                      0%
+volume-63       81         0.2%                      0%                      0%                      0%
+volume-39       50         6.2%                     10%                      5%                      2%   missed
+volume-101     505         3.0%                     18%                     19%                     10%
+volume-84      549         5.8%                     12%                     34%                     13%
+volume-113     516         0.9%                      6%                      5%                      5%
+volume-123     262         4.3%                     22%                     35%                     21%
+-------------------------------------------------------------------------------------------------------
+mean, tumour               2.7%                      8%                     10%                      7%
+mean, liver               23.7%                     38%                     31%                     41%
+
+23 test patients with tumour, 4 missed; 4 without tumour skipped: volume-106, volume-38, volume-34, volume-115
