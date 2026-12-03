@@ -11,7 +11,9 @@ feature maps, averaged over the slice, weights each map; their weighted sum
 through a ReLU is the heat map, scaled to 0..1.
 
 Uses the run's own test patients (the fold it held out, for a k-fold run), the
-slice with the most tumour of each. Writes to results/nifti/gradcam/:
+slice with the most tumour of each. A liver-crop (stage 2) run is shown that
+slice cropped to stage 1's liver box and enlarged, as at test time, and the
+maps and shares are of that crop. Writes to results/nifti/gradcam/:
 
   <run>.png   heat maps at three depths of the network, for a few patients
   <run>.txt   share of the heat inside the tumour and inside the liver,
@@ -85,6 +87,24 @@ def slice_input(img, z, cfg):
     return torch.from_numpy(x)[None]
 
 
+def crop_view(img, lab, z, cfg, box):
+    """a liver-crop (stage 2) run's view of slice z, as at test time
+    (src/cascade.py): stage 1's box for this patient, enlarged to the crop size.
+    -> model input (1, C, S, S), truth (S, S), display CT (S, S)"""
+    from src.cascade import px_box, square_box
+    from src.nifti import scale_hu
+    from src.utils.view3d import DISPLAY_WINDOW
+    y0, y1, x0, x1 = px_box(square_box(box, cfg.crop_margin), img.shape[1])
+    S = getattr(cfg, "crop_size", 0) or cfg.image_size
+    up = lambda t, mode: F.interpolate(t, size=(S, S), mode=mode, **({} if mode == "nearest-exact"
+                                                                      else {"align_corners": False}))
+    x = up(slice_input(img[:, y0:y1, x0:x1], z, cfg), "bilinear")
+    gt = up(torch.from_numpy(np.asarray(lab[z, y0:y1, x0:x1], np.float32))[None, None], "nearest-exact")
+    ct = up(torch.from_numpy(scale_hu(np.asarray(img[z, y0:y1, x0:x1], np.float32), DISPLAY_WINDOW))[None, None],
+            "bilinear")
+    return x, gt[0, 0].numpy().astype(np.uint8), ct[0, 0].numpy()
+
+
 def heat_share(h, mask):
     # fraction of the heat that falls on mask; NaN for an all-zero map
     s = h.sum()
@@ -97,33 +117,47 @@ def explain_patients(model, cfg, device, layers):
     from src.utils.view3d import DISPLAY_WINDOW, test_patients
     _, _, volumes, cache_dir = nifti_slices(cfg, verbose=False)
     labelled = {k: e for k, e in volumes.items() if e["split"] == "train"}
+    keys = test_patients(labelled, cfg)
+    boxes = None
+    if getattr(cfg, "crop_liver", ""):
+        # a stage-2 run only ever saw crops: explain it on stage 1's crop
+        from src.cascade import load_stage1_boxes
+        boxes = load_stage1_boxes(cfg.crop_liver, keys)
     out, no_tumour = [], []
-    for key in test_patients(labelled, cfg):
+    for key in keys:
         e = labelled[key]
         z = int(np.argmax(e["tumor_px"]))
         if e["tumor_px"][z] == 0:
             no_tumour.append(key)
             continue
         img, lab = open_volume(cache_dir, e)
-        gt = np.asarray(lab[z])
-        x = slice_input(img, z, cfg).to(device)
+        if boxes is None:
+            gt = np.asarray(lab[z])
+            x = slice_input(img, z, cfg).to(device)
+            ct = scale_hu(np.asarray(img[z], np.float32), DISPLAY_WINDOW)
+        else:
+            x, gt, ct = crop_view(img, lab, z, cfg, boxes[key])
+            x = x.to(device)
         # explain the predicted tumour; if the model found none, the true one
         with torch.no_grad():
             pred = model(x)[0].argmax(0).cpu().numpy()
         missed = not (pred == TUMOUR).any()
         region = gt == TUMOUR if missed else pred == TUMOUR
         heat, pred = seg_gradcam(model, x, region, layers)
-        out.append(dict(key=key, z=z, gt=gt, pred=pred, heat=heat, missed=missed,
-                        ct=scale_hu(np.asarray(img[z], np.float32), DISPLAY_WINDOW)))
+        out.append(dict(key=key, z=z, gt=gt, pred=pred, heat=heat, missed=missed, ct=ct))
     return out, no_tumour
 
 
-def report(rows, no_tumour, layers, run_name):
+def report(rows, no_tumour, layers, run_name, crop=False):
     L, a = [], lambda s: L.append(s)
     a(f"GRAD-CAM  {run_name}  (tumour class, Seg-Grad-CAM)")
     a("Share of the heat on the true tumour / liver, against the share of the slice they cover.")
     a("A model looking in the right place gives far more heat than area. 'missed' = no tumour")
     a("predicted on that slice, so the map explains the true tumour region instead.")
+    if crop:
+        a("Liver-crop run: every share is of the crop around the liver (what the model saw),")
+        a("not of the full slice, so tumour and liver cover more of it. Compare runs by heat")
+        a("against area (how many times more heat than area), not by the raw shares.")
     a("")
     a("heat on the tumour, per layer:")
     a(f"{'patient':<12}{'slice':>6}{'tumour area':>13}" + "".join(f"{NAMES.get(n, n)[:22]:>24}" for n in layers))
@@ -199,7 +233,7 @@ def main():
     rows, no_tumour = explain_patients(model, cfg, device, layers)
     if not rows:
         raise SystemExit("no test patient with tumour")
-    txt = report(rows, no_tumour, layers, run.name)
+    txt = report(rows, no_tumour, layers, run.name, crop=bool(getattr(cfg, "crop_liver", "")))
     print(txt)
     out = results_dir("nifti", "gradcam")
     (out / f"{run.name}.txt").write_text(txt, encoding="utf-8")
