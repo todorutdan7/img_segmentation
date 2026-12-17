@@ -95,6 +95,7 @@ python -m src.utils.results                          # every run -> results/nift
 python -m src.utils.tables                           # comparison tables -> results/nifti/tables/
 python -m src.utils.diagram --arch both              # drawings -> architecture/nifti/
 python -m src.utils.diagram_r50                      # the ResNet-50 ones
+python -m src.utils.diagram_cascade                  # the two-stage liver-crop pipeline
 ```
 
 The data format defaults to NIfTI. `--group` picks the folder under `runs/`;
