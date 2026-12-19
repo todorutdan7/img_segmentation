@@ -16,7 +16,7 @@ import torch
 from src.config import Config, ARCH_NAMES, RESOLUTIONS, get_device, readable_run_name
 from src.data import get_dataloaders, slice_keys
 from src.model import build_model
-from src.losses import build_loss
+from src.losses import build_loss, LOSSES
 from src.evaluate import (evaluate, per_volume_confusion, metrics_from_confusion,
                           case_dice, volume_scores, print_scores)
 
@@ -327,13 +327,22 @@ def parse_args(argv=None):
     p.add_argument("--bilinear", action="store_true",
                    help="upsample by interpolation instead of transposed conv")
 
-    p.add_argument("--loss", choices=["dice_ce", "dice_ce_slice", "dice_ce_slice_batch", "dice", "ce"],
-                   default=d.loss,
+    p.add_argument("--loss", choices=LOSSES, default=d.loss,
                    help="dice_ce = Dice over the batch, background included, + CE (default); "
                         "dice_ce_slice = Dice per slice on liver and tumour only + CE, "
                         "for small tumours; dice_ce_slice_batch = the per-slice Dice averaged "
-                        "with a batch Dice on liver and tumour + CE, against false tumour")
+                        "with a batch Dice on liver and tumour + CE, against false tumour; "
+                        "tversky_ce = Tversky index on liver and tumour + CE; focal_tversky_ce = "
+                        "(1 - Tversky) ** gamma + CE; dice_focal = Dice + focal loss instead of CE")
     p.add_argument("--dice-weight", type=float, default=d.dice_weight)
+    p.add_argument("--tversky-alpha", type=float, default=d.tversky_alpha,
+                   help="Tversky losses: weight of false positives (false tumour)")
+    p.add_argument("--tversky-beta", type=float, default=d.tversky_beta,
+                   help="Tversky losses: weight of false negatives (missed tumour)")
+    p.add_argument("--tversky-gamma", type=float, default=d.tversky_gamma,
+                   help="focal_tversky_ce: the power on (1 - Tversky index)")
+    p.add_argument("--focal-gamma", type=float, default=d.focal_gamma,
+                   help="dice_focal: the focusing power of the focal loss")
     p.add_argument("--class-weights", choices=["none", "inverse", "manual"],
                    default=d.class_weights)
 
@@ -376,6 +385,8 @@ def parse_args(argv=None):
         base_filters=a.base_filters, depth=a.depth, dropout=a.dropout,
         batch_norm=not a.no_batch_norm, bilinear=a.bilinear,
         loss=a.loss, dice_weight=a.dice_weight, class_weights=a.class_weights,
+        tversky_alpha=a.tversky_alpha, tversky_beta=a.tversky_beta,
+        tversky_gamma=a.tversky_gamma, focal_gamma=a.focal_gamma,
         epochs=a.epochs, optimizer=a.optimizer, lr=a.lr,
         weight_decay=a.weight_decay, scheduler=a.scheduler,
         select_metric=a.select_metric,

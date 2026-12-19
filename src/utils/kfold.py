@@ -40,6 +40,12 @@ def load_folds(group_dir: Path, split="test"):
                 label += f" {c['crop_size']} px"
         if c.get("loss", "dice_ce") != "dice_ce":
             label += f"  loss {c['loss']}"
+            if c["loss"] in ("tversky_ce", "focal_tversky_ce"):
+                label += f" a{c.get('tversky_alpha', 0.3):g} b{c.get('tversky_beta', 0.7):g}"
+            if c["loss"] == "focal_tversky_ce":
+                label += f" gamma {c.get('tversky_gamma', 0.75):g}"
+            if c["loss"] == "dice_focal":
+                label += f" gamma {c.get('focal_gamma', 2.0):g}"
         if c.get("dice_weight", 0.5) != 0.5:
             label += f"  dice weight {c['dice_weight']:g}"
         models.setdefault(label, {"folds": c["folds"], "runs": {}})

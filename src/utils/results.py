@@ -86,7 +86,8 @@ class Run:
         return (c["arch"], c.get("in_slices", 1), c.get("lr", 1e-3),
                 c.get("batch_size", 8), c.get("accum_steps", 1), c.get("loss", "dice_ce"),
                 c.get("dice_weight", 0.5), bool(c.get("crop_liver")), c.get("crop_margin", 0.1),
-                c.get("crop_size", 0))
+                c.get("crop_size", 0), c.get("tversky_alpha", 0.3), c.get("tversky_beta", 0.7),
+                c.get("tversky_gamma", 0.75), c.get("focal_gamma", 2.0))
 
 
 def load_runs(runs_dir: Path):

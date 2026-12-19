@@ -106,6 +106,47 @@ def _batch_dice(probs, true_1h, eps):
     return 1 - ((2 * inter + eps) / (card + eps)).mean()
 
 
+def tversky_loss(logits, target, num_classes, alpha=0.3, beta=0.7, gamma=1.0, eps=1.0):
+    """1 - Tversky index (Salehi et al. 2017) on liver and tumour, over the
+    whole batch, mean of the two classes.
+
+        TI = TP / (TP + alpha * FP + beta * FN)       (soft counts)
+
+    alpha weighs false tumour (or liver), beta missed tumour. alpha = beta = 0.5
+    is exactly the batch Dice on liver and tumour (_batch_dice); beta > alpha
+    trades false pieces for found lesions, alpha > beta the other way.
+    gamma != 1 gives the focal Tversky loss (Abraham & Khan 2019), (1 - TI) ** gamma
+    per class: gamma = 0.75 (their 1 / (4/3)) pushes harder on the class with
+    the lower TI, here the tumour.
+    """
+    probs, true_1h = _fg_probs(logits, target, num_classes)
+    dims = (0, 2, 3)
+    tp = (probs * true_1h).sum(dims)
+    fp = (probs * (1 - true_1h)).sum(dims)
+    fn = ((1 - probs) * true_1h).sum(dims)
+    # eps / 2 on both sides, so that alpha = beta = 0.5 gives _batch_dice exactly
+    ti = (tp + eps / 2) / (tp + alpha * fp + beta * fn + eps / 2)
+    loss = 1 - ti
+    if gamma != 1:
+        # (1 - TI) ** 0.75 has an infinite slope at 0
+        loss = loss.clamp_min(1e-6) ** gamma
+    return loss.mean()
+
+
+def focal_loss(logits, target, gamma=2.0, weight=None):
+    """focal loss (Lin et al. 2017): cross-entropy with each pixel scaled by
+    (1 - p_true) ** gamma, so the many easy pixels (background, inside the
+    liver) count less and the hard ones (tumour edges, small tumours) more.
+    gamma = 0 is plain cross-entropy. weight: per-class weights, like CE's."""
+    logp = F.log_softmax(logits.float(), dim=1)
+    logp_t = logp.gather(1, target[:, None]).squeeze(1)
+    loss = -((1 - logp_t.exp()) ** gamma) * logp_t
+    if weight is not None:
+        w = weight[target]
+        return (loss * w).sum() / w.sum()
+    return loss.mean()
+
+
 def compute_class_weights(mode, num_classes, pixel_counts=None, manual=None, device=None):
     # if none, CE will treat every pixel equally
     if mode == "none" or num_classes < 2:
@@ -130,30 +171,55 @@ def compute_class_weights(mode, num_classes, pixel_counts=None, manual=None, dev
     return w.to(device) if device is not None else w
 
 
+# every loss but "ce" and "dice" is  dice_weight x (overlap term) + (1 - dice_weight) x (pixel term)
+LOSSES = ["dice_ce", "dice_ce_slice", "dice_ce_slice_batch", "tversky_ce", "focal_tversky_ce",
+          "dice_focal", "dice", "ce"]
+
+
 class SegLoss(nn.Module):
-    def __init__(self, kind="dice_ce", num_classes=3, dice_weight=0.5, class_weights=None):
+    def __init__(self, kind="dice_ce", num_classes=3, dice_weight=0.5, class_weights=None,
+                 tversky_alpha=0.3, tversky_beta=0.7, tversky_gamma=0.75, focal_gamma=2.0):
         super().__init__()
+        if kind not in LOSSES:
+            raise ValueError(f"unknown loss {kind!r}")
         self.kind = kind
         self.num_classes = num_classes
         self.dice_weight = dice_weight
+        self.alpha, self.beta = tversky_alpha, tversky_beta
+        self.tversky_gamma, self.focal_gamma = tversky_gamma, focal_gamma
+        self.class_weights = class_weights
         self.ce = nn.CrossEntropyLoss(weight=class_weights)
+
+    def overlap(self, logits, target):
+        k, n = self.kind, self.num_classes
+        if k == "dice_ce_slice":
+            return slice_dice_loss(logits, target, n)
+        if k == "dice_ce_slice_batch":
+            return slice_batch_dice_loss(logits, target, n)
+        if k == "tversky_ce":
+            return tversky_loss(logits, target, n, self.alpha, self.beta)
+        if k == "focal_tversky_ce":
+            return tversky_loss(logits, target, n, self.alpha, self.beta, self.tversky_gamma)
+        return dice_loss(logits, target, n)
 
     def forward(self, logits, target):
         target = target.long()
         if self.kind == "ce":
             return self.ce(logits, target)
-        if self.kind in ("dice_ce_slice", "dice_ce_slice_batch"):
-            f = slice_dice_loss if self.kind == "dice_ce_slice" else slice_batch_dice_loss
-            d = f(logits, target, self.num_classes)
-            return self.dice_weight * d + (1 - self.dice_weight) * self.ce(logits, target)
-        d = dice_loss(logits, target, self.num_classes)
+        d = self.overlap(logits, target)
         if self.kind == "dice":
             return d
-        return self.dice_weight * d + (1 - self.dice_weight) * self.ce(logits, target)
+        if self.kind == "dice_focal":
+            pixel = focal_loss(logits, target, self.focal_gamma, self.class_weights)
+        else:
+            pixel = self.ce(logits, target)
+        return self.dice_weight * d + (1 - self.dice_weight) * pixel
 
 
 def build_loss(cfg, pixel_counts=None, device=None):
     w = compute_class_weights(cfg.class_weights, cfg.num_classes, pixel_counts, cfg.manual_weights, device)
     if w is not None:
         print(f"[loss] class weights: {[round(float(v), 3) for v in w]}")
-    return SegLoss(cfg.loss, cfg.num_classes, cfg.dice_weight, w)
+    return SegLoss(cfg.loss, cfg.num_classes, cfg.dice_weight, w,
+                   getattr(cfg, "tversky_alpha", 0.3), getattr(cfg, "tversky_beta", 0.7),
+                   getattr(cfg, "tversky_gamma", 0.75), getattr(cfg, "focal_gamma", 2.0))

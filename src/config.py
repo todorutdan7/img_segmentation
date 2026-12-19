@@ -54,10 +54,16 @@ def readable_run_name(c: dict) -> str:
     b, k = c.get("batch_size", 8), c.get("accum_steps", 1)
     if (b, k) != (8, 1):
         parts.append(f"batch{b}x{k}" if k > 1 else f"batch{b}")
-    if c.get("loss", "dice_ce") != "dice_ce":
-        parts.append(f"loss-{c['loss']}")
-    if (c.get("loss", "dice_ce") in ("dice_ce", "dice_ce_slice", "dice_ce_slice_batch")
-            and c.get("dice_weight", 0.5) != 0.5):
+    loss = c.get("loss", "dice_ce")
+    if loss != "dice_ce":
+        parts.append(f"loss-{loss}")
+    if loss in ("tversky_ce", "focal_tversky_ce"):
+        parts.append(f"a{c.get('tversky_alpha', 0.3):g}b{c.get('tversky_beta', 0.7):g}")
+    if loss == "focal_tversky_ce" and c.get("tversky_gamma", 0.75) != 0.75:
+        parts.append(f"gamma{c['tversky_gamma']:g}")
+    if loss == "dice_focal" and c.get("focal_gamma", 2.0) != 2.0:
+        parts.append(f"gamma{c['focal_gamma']:g}")
+    if loss not in ("dice", "ce") and c.get("dice_weight", 0.5) != 0.5:
         parts.append(f"diceweight{c['dice_weight']:g}")
     if c.get("class_weights", "none") != "none":
         parts.append(f"weights-{c['class_weights']}")
@@ -159,7 +165,7 @@ class Config:
     bilinear: bool = False            # upsample by interpolation instead of
                                       # transposed conv
 
-    loss: str = "dice_ce"                    # "dice_ce" | "dice_ce_slice" | "dice_ce_slice_batch" | "dice" | "ce"
+    loss: str = "dice_ce"                    # one of src.losses.LOSSES
     # dice ce -> calculate  both dice and cross entropy and merge them
     # together to get best of both
     # dice_ce_slice -> same blend, but Dice per slice on liver and tumour only
@@ -167,8 +173,18 @@ class Config:
     # dice_ce_slice_batch -> the per-slice Dice averaged with a batch Dice on
     # liver and tumour, so false tumour on tumour-free slices costs more
 
+    # tversky_ce -> Tversky index on liver and tumour over the batch + CE:
+    # tversky_alpha weighs false tumour, tversky_beta missed tumour
+    # focal_tversky_ce -> the same, (1 - Tversky) ** tversky_gamma per class
+    # dice_focal -> the dice_ce Dice + focal loss (focal_gamma) instead of CE
+    # (all in src/losses.py)
+
     dice_weight: float = 0.5                 # blend when loss="dice_ce"
     # 0.5 dice weights means 50% dice loss + 50% cross entropy loss
+    tversky_alpha: float = 0.3               # Salehi et al. 2017: 0.3 / 0.7 favours finding tumour
+    tversky_beta: float = 0.7
+    tversky_gamma: float = 0.75              # Abraham & Khan 2019
+    focal_gamma: float = 2.0                 # Lin et al. 2017
 
     # how we punish the network for missing rare classes like tumor
     class_weights: str = "none"              # "none" | "inverse" | "manual"

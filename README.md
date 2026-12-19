@@ -292,8 +292,23 @@ Dice over the whole batch on liver and tumour, where false tumour on any
 slice counts against the batch's real tumour, to keep the small lesions and
 lose the false ones.
 
+Three more losses, each also blended with the cross-entropy (or focal) term at
+`--dice-weight`:
+- `--loss tversky_ce`: the Tversky index on liver and tumour over the batch,
+  TP / (TP + α FP + β FN). `--tversky-alpha` weighs false tumour and
+  `--tversky-beta` missed tumour; the defaults are 0.3 / 0.7 (Salehi et al. 2017).
+  α > β fights false pieces, β > α finds more lesions, and 0.5 / 0.5 is exactly
+  the batch Dice on liver and tumour.
+- `--loss focal_tversky_ce`: the same raised to a power, (1 - Tversky) ^
+  `--tversky-gamma` (0.75, Abraham & Khan 2019). It pushes harder on the class
+  doing worse, the tumour.
+- `--loss dice_focal`: the default Dice, with the focal loss (`--focal-gamma` 2,
+  Lin et al. 2017) in place of the cross-entropy. Easy pixels count less, and
+  tumour edges and small tumours more.
+
 ```bash
 python -m src.train --arch unet_r50 --in-slices 3 --lr 1e-4 --group r50 --loss dice_ce_slice_batch
+python -m src.train --arch unet_r50 --in-slices 3 --lr 1e-4 --group r50 --loss tversky_ce --tversky-alpha 0.7 --tversky-beta 0.3
 python -m src.lesions --group nifti/r50
 ```
 

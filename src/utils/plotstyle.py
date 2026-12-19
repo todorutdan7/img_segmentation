@@ -47,13 +47,20 @@ def run_label(cfg, select_metric="tumor_case"):
         cs = cfg.get("crop_size", 0)
         extra.append("liver crop" + (f" {cs} px" if cs and cs != cfg.get("image_size", 512) else ""))
     loss = cfg.get("loss", "dice_ce")
+    ab = f"α {cfg.get('tversky_alpha', 0.3):g}, β {cfg.get('tversky_beta', 0.7):g}"
     if loss == "dice_ce_slice":
         extra.append("per-slice Dice loss")
     elif loss == "dice_ce_slice_batch":
         extra.append("per-slice + batch Dice loss")
+    elif loss == "tversky_ce":
+        extra.append(f"Tversky loss ({ab})")
+    elif loss == "focal_tversky_ce":
+        extra.append(f"focal Tversky loss ({ab}, γ {cfg.get('tversky_gamma', 0.75):g})")
+    elif loss == "dice_focal":
+        extra.append(f"Dice + focal loss (γ {cfg.get('focal_gamma', 2.0):g})")
     elif loss != "dice_ce":
         extra.append(f"loss {loss}")
-    if loss in ("dice_ce", "dice_ce_slice", "dice_ce_slice_batch") and cfg.get("dice_weight", 0.5) != 0.5:
+    if loss not in ("dice", "ce") and cfg.get("dice_weight", 0.5) != 0.5:
         extra.append(f"Dice weight {cfg['dice_weight']:g}")
     if not select_metric:
         extra.append("old epoch rule")
