@@ -33,4 +33,16 @@ nnU-Net leaves a correctly empty tumour-free patient out of its mean instead of 
 
 The test scans have thicker slices (median 1.5 vs 1.0 mm), more tumours (median 5 vs 3 per scan) and about 2 tumour-free scans of 70 (13 of 131 in ours). Source of the challenge numbers: Bilic et al., The Liver Tumor Segmentation Benchmark (LiTS), Medical Image Analysis 84 (2023) 102680.
 
+## The challenge's other tumour scores (official test set; ours: 5-fold, context only)
+
+| Method | Tumour Dice per case | Lesion ASD (mm) | Lesion RVD | Detection precision | Detection recall | F1 < 10 mm | F1 10-20 mm | F1 > 20 mm |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| X. Han (ISBI 2017, 1st) | 0.674 | 1.118 | -0.103 | 0.354 | 0.458 | 0.103 | 0.450 | 0.879 |
+| J. Zou (MICCAI 2017, 1st) | 0.702 | 1.189 | 5.921 | 0.148 | 0.479 | 0.163 | 0.446 | 0.876 |
+| X. Li, H-DenseUNet (MICCAI 2017, 2nd) | 0.686 | 1.073 | 5.164 | 0.426 | 0.515 | 0.150 | 0.544 | 0.907 |
+| F. Isensee, nnU-Net (MICCAI 2018, 1st) | 0.739 | 0.903 | -0.074 | 0.502 | 0.554 | 0.239 | 0.564 | 0.915 |
+| D. Xu (MICCAI 2018, 2nd) | 0.721 | 0.896 | -0.002 | 0.549 | 0.503 | 0.149 | 0.475 | 0.937 |
+
+Challenge rows: Bilic et al. 2023, Table 7 (the winners and runners-up). A lesion is detected when its 3D piece overlaps the predicted one with IoU > 0.5; precision and recall are counted over all scans. Our rows use the same definitions through a port of the challenge's scoring code (src/lits_metrics.py), but on the 131 labelled scans in 5-fold cross-validation, not on the 70 test scans, so they are context, not a ranking. The paper does not say how a lesion's diameter is measured; we use the diameter of a sphere of the same volume.
+
 Our best model, **U-Net R50 2.5D, lr 1e-4, liver crop + flips**: tumour Dice per patient 0.574 (5-fold, all 131 patients).

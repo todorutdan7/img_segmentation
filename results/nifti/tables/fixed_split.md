@@ -42,6 +42,26 @@ The same 20 test patients for every model (fixed split by patient). With so few 
 | U-Net R50 2.5D, lr 1e-4 | 125 (74%) | 85 | 13 of 38 | 57 | 32.5 | 12.1 |
 | U-Net R50 2.5D, lr 1e-4, liver crop | 138 (82%) | 99 | 18 of 38 | 79 | 32.5 | 12.5 |
 
+## LiTS challenge scores (its own scoring code)
+
+| Model | Liver + tumour Dice / case | Liver ASSD (mm) | Lesion ASSD (mm) | Lesion RVD | Detection precision | Detection recall | F1 < 10 mm | F1 10-20 mm | F1 > 20 mm | Tumour burden RMSE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| U-Net 2.5D | - | - | - | - | - | - | - | - | - | - |
+| MultiResUNet 2D, batch 4x2 | - | - | - | - | - | - | - | - | - | - |
+| U-Net 2D | - | - | - | - | - | - | - | - | - | - |
+| Attention U-Net 2D | - | - | - | - | - | - | - | - | - | - |
+| U-Net++ R50 2.5D, lr 1e-4, batch 4x2 | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, per-slice Dice loss, Dice weight 0.3 | - | - | - | - | - | - | - | - | - | - |
+| Attention U-Net R50 2.5D | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, per-slice + batch Dice loss | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2D | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, liver crop 640 px | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, liver crop 640 px + flips | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, per-slice Dice loss | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4 | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, liver crop | - | - | - | - | - | - | - | - | - | - |
+
 Notes:
 
 - Dice per patient = the LiTS 'Dice per case': Dice of each test patient, then the mean (median shown too). A patient without tumour scores 1 if no tumour is predicted, else 0.
@@ -51,4 +71,5 @@ Notes:
 - All scores after the 3D clean-up, on the slices that contain liver in the reference.
 - Lesions = 3D connected pieces of tumour (6-connectivity). Found = any overlap with the prediction; half found = at least 50% of its voxels; false pieces = predicted tumour pieces touching no true lesion.
 - + flips = test-time flips: each slice also predicted mirrored, the 4 predictions averaged (no retraining).
+- LiTS challenge scores = as the challenge's own scoring code computes them (src/lits_metrics.py, ported from github.com/PatrickChrist/lits-challenge-scoring), over all test patients together: liver = liver + tumour; lesions matched 3D piece to 3D piece and detected when IoU > 0.5; lesion ASSD and RVD = mean over the detected lesions, RVD = (true - predicted) / predicted volume as the code computes it; F1 by lesion diameter (sphere of the same volume) as in the paper's Table 7; tumour burden = tumour share of liver + tumour, RMSE of true minus predicted. '-' = run not rescored since this was added.
 - Run folders: U-Net 2.5D = runs/nifti/ablation/unet_2.5d; MultiResUNet 2D, batch 4x2 = runs/nifti/baseline/multiresunet_2d_batch4x2; U-Net 2D = runs/nifti/ablation/unet_2d; Attention U-Net 2D = runs/nifti/ablation/attention_unet_2d; U-Net++ R50 2.5D, lr 1e-4, batch 4x2 = runs/nifti/r50/unetpp_r50_2.5d_lr1e-4_batch4x2; U-Net R50 2.5D, lr 1e-4, per-slice Dice loss, Dice weight 0.3 = runs/nifti/r50/unet_r50_2.5d_lr1e-4_loss-dice_ce_slice_diceweight0.3; Attention U-Net R50 2.5D = runs/nifti/r50/attention_unet_r50_2.5d; U-Net R50 2.5D, lr 1e-4, per-slice + batch Dice loss = runs/nifti/r50/unet_r50_2.5d_lr1e-4_loss-dice_ce_slice_batch; U-Net R50 2D = runs/nifti/ablation/unet_r50_2d; U-Net R50 2.5D = runs/nifti/r50/unet_r50_2.5d; U-Net R50 2.5D, lr 1e-4, liver crop 640 px = runs/nifti/r50/unet_r50_2.5d_liver-crop640_lr1e-4; U-Net R50 2.5D, lr 1e-4, liver crop 640 px + flips = runs/nifti/r50/unet_r50_2.5d_liver-crop640_lr1e-4; U-Net R50 2.5D, lr 1e-4, per-slice Dice loss = runs/nifti/r50/unet_r50_2.5d_lr1e-4_loss-dice_ce_slice; U-Net R50 2.5D, lr 1e-4 = runs/nifti/r50/unet_r50_2.5d_lr1e-4; U-Net R50 2.5D, lr 1e-4, liver crop = runs/nifti/r50/unet_r50_2.5d_liver-crop_lr1e-4

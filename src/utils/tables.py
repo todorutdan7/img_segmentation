@@ -58,13 +58,18 @@ def scores_row(cleaned_list, histories, tta=False):
     Per-patient scores pool the patients of every fold; global ones are the
     mean of the folds' own global scores (each fold pools its own voxels)."""
     from src.lesions import summarise
-    pp, les = {}, {}
+    from src import lits_metrics as LM
+    pp, les, lits = {}, {}, {}
     for c in cleaned_list:
         pp.update(c["per_patient"])
         if "lesions" in c and les is not None:
             les.update(c["lesions"]["per_patient"])
         else:
             les = None
+        if "lits" in c and lits is not None:
+            lits.update(c["lits"]["per_patient"])
+        else:
+            lits = None
     tum = np.array([v["tumor"] for v in pp.values()])
     liv = np.array([v["liver"] for v in pp.values()])
     g = lambda k: float(np.mean([c["pooled"][k] for c in cleaned_list]))
@@ -85,6 +90,9 @@ def scores_row(cleaned_list, histories, tta=False):
         b = s["bins"]
         row.update(lesions=b["all"]["lesions"], found=b["all"]["found"], found_50=b["all"]["found_50"],
                    small=b[SMALL]["lesions"], small_found=b[SMALL]["found"], false_pieces=s["false_pieces"])
+    if lits:
+        # the challenge's scores over all patients together (folds pooled)
+        row["lits"] = LM.summarise(lits)
     if len(cleaned_list) > 1:
         fm = [c["per_patient_mean"]["tumor"] for c in cleaned_list]
         row["between_folds"] = f"{np.mean(fm):.3f} ± {np.std(fm):.3f}"
@@ -239,6 +247,17 @@ PUBLISHED_CV = [
     ("Alkhadrawi & Mahmoud 2026", "3D", 0.577, 0.947, "same as ours (1 if none predicted)", "arXiv 2609.33077"),
 ]
 
+# Official test set, the challenge's other tumour scores (Bilic et al. 2023, Table 7):
+# method, tumour Dice per case, ASD (mm), RVD, detection precision, recall (IoU > 0.5),
+# F1 small (< 10 mm), medium (10-20 mm), large (> 20 mm)
+PUBLISHED_DETECTION = [
+    ("X. Han (ISBI 2017, 1st)", 0.674, 1.118, -0.103, 0.354, 0.458, 0.103, 0.450, 0.879),
+    ("J. Zou (MICCAI 2017, 1st)", 0.702, 1.189, 5.921, 0.148, 0.479, 0.163, 0.446, 0.876),
+    ("X. Li, H-DenseUNet (MICCAI 2017, 2nd)", 0.686, 1.073, 5.164, 0.426, 0.515, 0.150, 0.544, 0.907),
+    ("F. Isensee, nnU-Net (MICCAI 2018, 1st)", 0.739, 0.903, -0.074, 0.502, 0.554, 0.239, 0.564, 0.915),
+    ("D. Xu (MICCAI 2018, 2nd)", 0.721, 0.896, -0.002, 0.549, 0.503, 0.149, 0.475, 0.937),
+]
+
 
 # ------------------------------------------------------------------ writing
 
@@ -299,19 +318,38 @@ METRIC_NOTES = [
     "Lesions = 3D connected pieces of tumour (6-connectivity). Found = any overlap with the prediction; "
     "half found = at least 50% of its voxels; false pieces = predicted tumour pieces touching no true lesion.",
     "+ flips = test-time flips: each slice also predicted mirrored, the 4 predictions averaged (no retraining).",
+    "LiTS challenge scores = as the challenge's own scoring code computes them (src/lits_metrics.py, ported from "
+    "github.com/PatrickChrist/lits-challenge-scoring), over all test patients together: liver = liver + tumour; "
+    "lesions matched 3D piece to 3D piece and detected when IoU > 0.5; lesion ASSD and RVD = mean over the detected "
+    "lesions, RVD = (true - predicted) / predicted volume as the code computes it; F1 by lesion diameter (sphere of "
+    "the same volume) as in the paper's Table 7; tumour burden = tumour share of liver + tumour, RMSE of true minus "
+    "predicted. '-' = run not rescored since this was added.",
 ]
 
 HEAD = ["Model", "Input", "Tumour Dice / patient", "median", "Tumour IoU / patient", "Tumour Dice global",
         "Tumour IoU global", "Tumour precision", "Tumour recall", "Liver Dice / patient", "Liver IoU / patient",
         "Liver Dice global", "Lesions found", "Half found", "< 0.1 mL found", "False pieces",
         "Params (M)", "Min / epoch"]
+LITS_HEAD = ["Liver + tumour Dice / case", "Liver ASSD (mm)", "Lesion ASSD (mm)", "Lesion RVD",
+             "Detection precision", "Detection recall", "F1 < 10 mm", "F1 10-20 mm", "F1 > 20 mm",
+             "Tumour burden RMSE"]
+
+
+def lits_cells(r):
+    s = r.get("lits")
+    if not s:
+        return [NA] * len(LITS_HEAD)
+    b = s["by_size"]
+    return [f3(s["liver_dice_per_case"]), f3(s["liver"]["assd"]), f3(s["lesion"]["assd"]), f3(s["lesion"]["rvd"]),
+            f3(s["det_0.5"]["precision"]), f3(s["det_0.5"]["recall"]),
+            f3(b["small"]["f1"]), f3(b["medium"]["f1"]), f3(b["large"]["f1"]), f3(s["burden_rmse"])]
 
 
 def cells(r):
     return [r["model"], r["input"], f3(r["tumour_dice_pt"]), f3(r["tumour_dice_median"]), f3(r["tumour_iou_pt"]),
             f3(r["tumour_dice_global"]), f3(r["tumour_iou_global"]), f3(r["tumour_precision"]),
             f3(r["tumour_recall"]), f3(r["liver_dice_pt"]), f3(r["liver_iou_pt"]), f3(r["liver_dice_global"]),
-            *lesion_cells(r), f"{r['params_m']:.1f}", f"{r['min_per_epoch']:.1f}"]
+            *lesion_cells(r), f"{r['params_m']:.1f}", f"{r['min_per_epoch']:.1f}", *lits_cells(r)]
 
 
 def main():
@@ -326,16 +364,18 @@ def main():
     n = rows[0]["patients"] if rows else 0
     seg = list(range(0, 12))                       # model .. liver Dice global
     det = [0] + list(range(12, 18))                # model + lesions, size, time
+    lit = [0] + list(range(18, 18 + len(LITS_HEAD)))
     write(out, "fixed_split", "All models on the fixed split",
           [f"The same {n} test patients for every model (fixed split by patient). With so few patients, "
            "differences of a few hundredths are within noise; the 5-fold table is the reliable comparison."],
-          HEAD, [cells(r) for r in rows],
+          HEAD + LITS_HEAD, [cells(r) for r in rows],
           METRIC_NOTES + ["Run folders: " + "; ".join(f"{r['model']} = runs/nifti/{r['run']}" for r in rows)],
-          parts=[("Segmentation (pixel level)", seg), ("Lesion detection and cost", det)])
+          parts=[("Segmentation (pixel level)", seg), ("Lesion detection and cost", det),
+                 ("LiTS challenge scores (its own scoring code)", lit)])
 
     krows, pp = kfold_rows()
     pairs = paired_rows(pp)
-    k_head = HEAD[:2] + ["Patients", "Between folds"] + HEAD[2:]
+    k_head = HEAD[:2] + ["Patients", "Between folds"] + HEAD[2:] + LITS_HEAD
     k_cells = [[r["model"], r["input"], r["patients"], r.get("between_folds", NA)] + cells(r)[2:] for r in krows]
     pair_lines = [f"{p['a']} minus {p['b']}: {p['diff']:+.3f} ± {p['se']:.3f} (std error) tumour Dice per patient "
                   f"over {p['patients']} patients; better on {p['better']}, worse on {p['worse']}, same on "
@@ -346,7 +386,8 @@ def main():
            "", "Paired differences on the same patients:", ""] + [f"- {l}" for l in pair_lines],
           k_head, k_cells, METRIC_NOTES,
           parts=[("Segmentation (pixel level)", list(range(0, 14))),
-                 ("Lesion detection and cost", [0] + list(range(14, 20)))])
+                 ("Lesion detection and cost", [0] + list(range(14, 20))),
+                 ("LiTS challenge scores (its own scoring code)", [0] + list(range(20, 20 + len(LITS_HEAD))))])
 
     best = next((r for r in krows if r["model"].endswith("liver crop + flips")), krows[-1] if krows else None)
     test_rows = [[m, y, f3(t), f3(g), f3(l), s] for m, y, t, g, l, s in PUBLISHED_TEST]
@@ -371,6 +412,25 @@ def main():
           "The test scans have thicker slices (median 1.5 vs 1.0 mm), more tumours (median 5 vs 3 per scan) and "
           "about 2 tumour-free scans of 70 (13 of 131 in ours). Source of the challenge numbers: Bilic et al., "
           "The Liver Tumor Segmentation Benchmark (LiTS), Medical Image Analysis 84 (2023) 102680.", ""]
+    det_rows = [[m, f3(d), f3(a), f3(v), f3(p), f3(r), f3(s), f3(md_), f3(lg)]
+                for m, d, a, v, p, r, s, md_, lg in PUBLISHED_DETECTION]
+    for r in krows:
+        s = r.get("lits")
+        if not s:
+            continue
+        b = s["by_size"]
+        det_rows.append([f"**Ours, 5-fold: {r['model']}**", f3(r["tumour_dice_pt"]), f3(s["lesion"]["assd"]),
+                         f3(s["lesion"]["rvd"]), f3(s["det_0.5"]["precision"]), f3(s["det_0.5"]["recall"]),
+                         f3(b["small"]["f1"]), f3(b["medium"]["f1"]), f3(b["large"]["f1"])])
+    md += ["## The challenge's other tumour scores (official test set; ours: 5-fold, context only)", "",
+           md_table(["Method", "Tumour Dice per case", "Lesion ASD (mm)", "Lesion RVD", "Detection precision",
+                     "Detection recall", "F1 < 10 mm", "F1 10-20 mm", "F1 > 20 mm"], det_rows), "",
+           "Challenge rows: Bilic et al. 2023, Table 7 (the winners and runners-up). A lesion is detected when its "
+           "3D piece overlaps the predicted one with IoU > 0.5; precision and recall are counted over all scans. "
+           "Our rows use the same definitions through a port of the challenge's scoring code "
+           "(src/lits_metrics.py), but on the 131 labelled scans in 5-fold cross-validation, not on the 70 test "
+           "scans, so they are context, not a ranking. The paper does not say how a lesion's diameter is measured; "
+           "we use the diameter of a sphere of the same volume.", ""]
     if best:
         md += [f"Our best model, **{best['model']}**: tumour Dice per patient {f3(best['tumour_dice_pt'])} "
                f"(5-fold, all 131 patients).", ""]

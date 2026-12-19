@@ -87,6 +87,7 @@ python -m src.train --arch attention_unet
 python -m src.utils.compare --group nifti/baseline    # one group: table + figures -> results/nifti/comparisons/
 
 python -m src.utils.reeval --group nifti/baseline     # re-score, incl. Dice per patient
+python -m src.lits_metrics --group nifti/kfold        # the LiTS challenge's own scores, run by run
 python -m src.utils.viewer --volume 16                # a trained model on one patient, 2D + 3D
 python -m src.utils.view3d --volume 16 --nifti        # figures + .nii.gz for 3D Slicer
 python -m src.utils.gradcam --run runs/nifti/r50/<run>  # where the model looks for tumour
@@ -239,6 +240,22 @@ because tumour is 0.12% of pixels and liver about 2%, so accuracy is never used.
   `metrics_test.json` (`scores.raw.lesions`, `scores.cleaned.lesions`);
   `python -m src.lesions --group nifti/r50` compares runs, and pools the folds
   of a k-fold model.
+- **The LiTS challenge's own scores** (`src/lits_metrics.py`, NIfTI only), a
+  port of the challenge's scoring code (github.com/PatrickChrist/lits-challenge-scoring,
+  which the LiTS paper cites). Its additions:
+  - liver Dice as liver + tumour;
+  - lesion detection precision and recall, where a lesion counts as found
+    only if the overlap of its 3D piece with the prediction is over 0.5 (IoU);
+  - Dice, RVD and the surface distances ASSD and MSD (mm) of each detected
+    lesion and of the liver;
+  - the tumour-burden error;
+  - F1 by lesion diameter (< 10, 10-20, > 20 mm), as in the paper's Table 7.
+
+  The published code's lesion matching has two bugs, fixed here; the module's
+  docstring lists them. `train` and `reeval` write the scores to
+  `scores.raw.lits` / `scores.cleaned.lits`, and `python -m src.lits_metrics
+  --group nifti/kfold --split test_tta` compares runs. `src.utils.tables` adds
+  them to the tables and sets them next to the paper's Table 7 numbers.
 
 **Loss.** `--loss dice_ce` (default) is 0.5 x Dice + 0.5 x cross-entropy, the
 Dice summed over the whole batch for background, liver and tumour together, so

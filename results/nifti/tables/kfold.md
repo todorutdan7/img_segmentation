@@ -26,6 +26,15 @@ Paired differences on the same patients:
 | U-Net R50 2.5D, lr 1e-4, liver crop | 737 (71%) | 502 | 74 of 284 | 748 | 32.5 | 11.2 |
 | U-Net R50 2.5D, lr 1e-4, liver crop + flips | 742 (72%) | 516 | 81 of 284 | 625 | 32.5 | 11.2 |
 
+## LiTS challenge scores (its own scoring code)
+
+| Model | Liver + tumour Dice / case | Liver ASSD (mm) | Lesion ASSD (mm) | Lesion RVD | Detection precision | Detection recall | F1 < 10 mm | F1 10-20 mm | F1 > 20 mm | Tumour burden RMSE |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| U-Net 2D | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4 | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, liver crop | - | - | - | - | - | - | - | - | - | - |
+| U-Net R50 2.5D, lr 1e-4, liver crop + flips | - | - | - | - | - | - | - | - | - | - |
+
 Notes:
 
 - Dice per patient = the LiTS 'Dice per case': Dice of each test patient, then the mean (median shown too). A patient without tumour scores 1 if no tumour is predicted, else 0.
@@ -35,3 +44,4 @@ Notes:
 - All scores after the 3D clean-up, on the slices that contain liver in the reference.
 - Lesions = 3D connected pieces of tumour (6-connectivity). Found = any overlap with the prediction; half found = at least 50% of its voxels; false pieces = predicted tumour pieces touching no true lesion.
 - + flips = test-time flips: each slice also predicted mirrored, the 4 predictions averaged (no retraining).
+- LiTS challenge scores = as the challenge's own scoring code computes them (src/lits_metrics.py, ported from github.com/PatrickChrist/lits-challenge-scoring), over all test patients together: liver = liver + tumour; lesions matched 3D piece to 3D piece and detected when IoU > 0.5; lesion ASSD and RVD = mean over the detected lesions, RVD = (true - predicted) / predicted volume as the code computes it; F1 by lesion diameter (sphere of the same volume) as in the paper's Table 7; tumour burden = tumour share of liver + tumour, RMSE of true minus predicted. '-' = run not rescored since this was added.

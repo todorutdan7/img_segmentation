@@ -170,16 +170,18 @@ def case_summary(cms, class_names):
 def volume_scores(model, loader, device, class_names, keys, min_tumor_voxels=0):
     """case_summary of the raw prediction and of the 3D-cleaned one, from a
     single pass of the model (see src/postprocess.py). For nifti data with a
-    tumour class, also the lesions found by size (see src/lesions.py)."""
+    tumour class, also the lesions found by size (see src/lesions.py) and the
+    LiTS challenge's own scores (see src/lits_metrics.py)."""
     from src.postprocess import clean_volume
     from src import lesions as L
+    from src import lits_metrics as LM
     n = len(class_names)
     ds = loader.dataset
     # the voxel size in mL needs the scan's spacing, which only the nifti index has
     vols = getattr(ds, "volumes", None)
     tumour = class_names.index("tumor") if "tumor" in class_names else None
     do_lesions = vols is not None and tumour is not None
-    raw, cleaned, les_raw, les_cln = {}, {}, {}, {}
+    raw, cleaned, les_raw, les_cln, lits_raw, lits_cln = {}, {}, {}, {}, {}, {}
     for k, gt, pr in predicted_volumes(model, loader, device, keys):
         pc = clean_volume(pr, min_tumor_voxels)
         raw[k] = volume_confusion(gt, pr, n)
@@ -188,12 +190,17 @@ def volume_scores(model, loader, device, class_names, keys, min_tumor_voxels=0):
             v = L.voxel_ml(vols[k], ds.image_size)
             les_raw[k] = L.lesion_records(gt, pr, v, tumour)
             les_cln[k] = L.lesion_records(gt, pc, v, tumour)
+            sp = LM.voxel_spacing(vols[k], ds.image_size)
+            lits_raw[k] = LM.scan_scores(gt, pr, sp, tumour)
+            lits_cln[k] = LM.scan_scores(gt, pc, sp, tumour)
     out = {"raw": case_summary(raw, class_names),
            "cleaned": case_summary(cleaned, class_names),
            "min_tumor_voxels": min_tumor_voxels}
     if do_lesions:
         out["raw"]["lesions"] = L.summarise(les_raw)
         out["cleaned"]["lesions"] = L.summarise(les_cln)
+        out["raw"]["lits"] = LM.summarise(lits_raw)
+        out["cleaned"]["lits"] = LM.summarise(lits_cln)
     return out
 
 
@@ -212,6 +219,9 @@ def print_scores(scores, class_names):
     if "lesions" in scores.get("cleaned", {}):
         from src.lesions import print_lesions
         print_lesions(scores["cleaned"]["lesions"], title="lesions (cleaned)")
+    if "lits" in scores.get("cleaned", {}):
+        from src.lits_metrics import print_lits
+        print_lits(scores["cleaned"]["lits"], title="LiTS challenge scores (cleaned)")
 
 
 
