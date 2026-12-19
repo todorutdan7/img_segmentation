@@ -88,6 +88,7 @@ python -m src.utils.compare --group nifti/baseline    # one group: table + figur
 
 python -m src.utils.reeval --group nifti/baseline     # re-score, incl. Dice per patient
 python -m src.lits_metrics --group nifti/kfold        # the LiTS challenge's own scores, run by run
+python -m src.postprocess_eval <runs> --split test_tta  # tumour post-processing on reeval --save-pred output
 python -m src.utils.viewer --volume 16                # a trained model on one patient, 2D + 3D
 python -m src.utils.view3d --volume 16 --nifti        # figures + .nii.gz for 3D Slicer
 python -m src.utils.gradcam --run runs/nifti/r50/<run>  # where the model looks for tumour
@@ -256,6 +257,27 @@ because tumour is 0.12% of pixels and liver about 2%, so accuracy is never used.
   `scores.raw.lits` / `scores.cleaned.lits`, and `python -m src.lits_metrics
   --group nifti/kfold --split test_tta` compares runs. `src.utils.tables` adds
   them to the tables and sets them next to the paper's Table 7 numbers.
+
+**Tumour post-processing** (`src/postprocess_eval.py`, no retraining). It works on saved
+predictions. `reeval --save-pred` keeps, for each patient, the truth, the raw
+prediction, the tumour probability and the voxel size. It does this for the test
+and the validation patients, in `pred_volumes_<split>/` in the run folder
+(~1-3 MB a patient; not in git).
+
+`python -m src.postprocess_eval <the 5 fold runs> --split test_tta --workers 8`
+then tries 24 variants on the CPU, after the usual 3D clean-up:
+- the supervisor's reference thesis (Nicoara 2021):
+  - per-slice opening;
+  - dropping a tumour slice with no tumour 2 slices either side;
+  - filling a 1-slice gap;
+- the steps common in LiTS entries: minimum lesion size, minimum number of
+  slices, filling holes in tumours;
+- the model's probability: a tumour threshold other than the argmax, and
+  dropping pieces whose top probability is low.
+
+Each family's setting is chosen on the validation patients and reported on test,
+with tumour Dice per patient, lesion counts and the LiTS detection scores. Output:
+`results/nifti/postprocess/`. The steps themselves are in `src/postprocess.py`.
 
 **Loss.** `--loss dice_ce` (default) is 0.5 x Dice + 0.5 x cross-entropy, the
 Dice summed over the whole batch for background, liver and tumour together, so

@@ -26,11 +26,11 @@ from pathlib import Path
 from src.config import get_device
 from src.data import get_dataloaders, has_foreground as _has_fg, slice_keys
 from src.model import load_checkpoint
-from src.evaluate import evaluate, volume_scores, print_scores
+from src.evaluate import evaluate, volume_scores, print_scores, save_predictions
 
 
 def run_one(ckpt: Path, device, num_workers=0, batch_size=None,
-            keep_empty=False, min_tumor_voxels=0, tta=False, verbose=True):
+            keep_empty=False, min_tumor_voxels=0, tta=False, save_pred=False, verbose=True):
     model, cfg, ck = load_checkpoint(ckpt, device)
     if tta:
         from src.evaluate import FlipTTA
@@ -77,7 +77,7 @@ def run_one(ckpt: Path, device, num_workers=0, batch_size=None,
           f"val_dice_fg={ck.get('val_dice_fg', float('nan')):.4f}  "
           f"params={model.count_parameters():,}")
 
-    _, _, test_loader, _ = get_dataloaders(cfg, verbose=False)
+    _, val_loader, test_loader, _ = get_dataloaders(cfg, verbose=False)
     ds = test_loader.dataset
     n = len(ds)
     if not keep_empty:
@@ -98,9 +98,16 @@ def run_one(ckpt: Path, device, num_workers=0, batch_size=None,
     metrics["n_test_slices"] = n
     metrics["skip_empty"] = cfg.skip_empty
     metrics["data_format"] = cfg.data_format
+    # --save-pred: the predicted volumes of the test AND validation patients, for
+    # choosing post-processing on validation and applying it once to test
+    # (src/postprocess_eval.py). Folders pred_volumes_<split>/, not in git.
+    save_dir = out_dir / f"pred_volumes_{split_name}" if save_pred else None
     metrics["scores"] = volume_scores(model, test_loader, device, cfg.class_names,
-                                      slice_keys(ds), min_tumor_voxels)
+                                      slice_keys(ds), min_tumor_voxels, save_dir=save_dir)
     print_scores(metrics["scores"], cfg.class_names)
+    if save_pred:
+        save_predictions(model, val_loader, device, slice_keys(val_loader.dataset),
+                         out_dir / ("pred_volumes_val" + ("_tta" if tta else "")))
     metrics.update(kept)
     old = out_dir / f"metrics_{split_name}.json"
     old.write_text(json.dumps(metrics, indent=2))
@@ -130,6 +137,10 @@ def main():
                    help="test-time flips: average the predictions of each slice as it is, "
                         "mirrored left-right, top-bottom and both (4x slower). Writes "
                         "metrics_test_tta.json, the plain results are not overwritten")
+    p.add_argument("--save-pred", action="store_true",
+                   help="also save the predicted volumes of the test and validation patients "
+                        "(pred_volumes_<split>/ in the run folder, ~1-3 MB a patient) for "
+                        "python -m src.postprocess_eval")
     a = p.parse_args()
 
     device = get_device()
@@ -146,7 +157,8 @@ def main():
           f"(num_workers={a.num_workers}, {mode})")
     for c in ckpts:
         run_one(c, device, num_workers=a.num_workers, batch_size=a.batch_size,
-                keep_empty=a.keep_empty, min_tumor_voxels=a.min_tumor_voxels, tta=a.tta)
+                keep_empty=a.keep_empty, min_tumor_voxels=a.min_tumor_voxels, tta=a.tta,
+                save_pred=a.save_pred)
 
     print(f"\ndone. Re-run  python -m src.utils.compare --group {a.group}  "
           f"to refresh the comparison.")

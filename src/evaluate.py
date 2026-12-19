@@ -41,14 +41,19 @@ class FlipTTA(torch.nn.Module):
         return self.model.count_parameters()
 
 
-def predict_batch(model, x, y, dataset, i0, device):
+def predict_batch(model, x, y, dataset, i0, device, with_prob=False):
     """the model's labels for one batch, and the truth to score them against.
     A liver-crop dataset (src/cascade.py) maps both back to the full slice, so
-    its scores compare with every other run; otherwise they are as loaded."""
+    its scores compare with every other run; otherwise they are as loaded.
+    with_prob: also the tumour probability of every pixel (class 2), the third
+    thing returned"""
     logits = model(x.to(device, non_blocking=True))
     if hasattr(dataset, "full_batch"):
-        return dataset.full_batch(logits, i0)
-    return logits.argmax(1).cpu(), y
+        return dataset.full_batch(logits, i0, with_prob)
+    pred = logits.argmax(1).cpu()
+    if with_prob:
+        return pred, y, torch.softmax(logits.float(), dim=1)[:, 2].cpu()
+    return pred, y
 
 
 @torch.no_grad()
@@ -102,30 +107,58 @@ def case_dice(cm, empty=np.nan):
 
 
 @torch.no_grad()
-def predicted_volumes(model, loader, device, keys):
+def predicted_volumes(model, loader, device, keys, with_prob=False):
     """the model's output stacked back into 3D, one patient at a time
 
     Yields (key, truth, prediction), both (z, y, x) uint8 in slice order.
     keys[i] is the patient of dataset item i; the loader must not shuffle, and
     a patient's slices must be consecutive - which is how the datasets list
     them. Only one patient is held in memory at a time.
+    with_prob: (key, truth, prediction, tumour probability as uint8 0..255)
     """
     model.eval()
-    cur, gts, prs, i = None, [], [], 0
+    cur, gts, prs, pbs, i = None, [], [], [], 0
+
+    def done():
+        return (cur, np.stack(gts), np.stack(prs)) + ((np.stack(pbs),) if with_prob else ())
+
     for x, y in loader:
-        pred, y = predict_batch(model, x, y, loader.dataset, i, device)
-        pred = pred.numpy().astype(np.uint8)
-        y = y.numpy().astype(np.uint8)
+        out = predict_batch(model, x, y, loader.dataset, i, device, with_prob)
+        pred = out[0].numpy().astype(np.uint8)
+        y = out[1].numpy().astype(np.uint8)
+        prob = (out[2].numpy() * 255).round().astype(np.uint8) if with_prob else None
         for b in range(len(pred)):
             if keys[i] != cur and cur is not None:
-                yield cur, np.stack(gts), np.stack(prs)
-                gts, prs = [], []
+                yield done()
+                gts, prs, pbs = [], [], []
             cur = keys[i]
             gts.append(y[b])
             prs.append(pred[b])
+            if with_prob:
+                pbs.append(prob[b])
             i += 1
     if cur is not None:
-        yield cur, np.stack(gts), np.stack(prs)
+        yield done()
+
+
+def save_volume(out_dir, key, gt, pr, prob, spacing):
+    """one patient's prediction for later post-processing (src/postprocess_eval.py):
+    truth, raw prediction (before the clean-up), tumour probability (uint8) and
+    the (z, y, x) voxel size in mm. Compressed: mostly zeros outside the liver."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out_dir / f"{key}.npz", gt=gt, pred=pr, tumour_prob=prob,
+                        spacing=np.asarray(spacing, np.float32))
+
+
+def save_predictions(model, loader, device, keys, out_dir):
+    """every patient of a loader -> out_dir/<key>.npz (see save_volume)"""
+    from src import lits_metrics as LM
+    ds = loader.dataset
+    n = 0
+    for k, gt, pr, prob in predicted_volumes(model, loader, device, keys, with_prob=True):
+        save_volume(out_dir, k, gt, pr, prob, LM.voxel_spacing(ds.volumes[k], ds.image_size))
+        n += 1
+    print(f"[saved] {n} predicted volumes -> {out_dir}")
 
 
 def volume_confusion(gt, pr, num_classes):
@@ -167,11 +200,12 @@ def case_summary(cms, class_names):
     }
 
 
-def volume_scores(model, loader, device, class_names, keys, min_tumor_voxels=0):
+def volume_scores(model, loader, device, class_names, keys, min_tumor_voxels=0, save_dir=None):
     """case_summary of the raw prediction and of the 3D-cleaned one, from a
     single pass of the model (see src/postprocess.py). For nifti data with a
     tumour class, also the lesions found by size (see src/lesions.py) and the
-    LiTS challenge's own scores (see src/lits_metrics.py)."""
+    LiTS challenge's own scores (see src/lits_metrics.py).
+    save_dir: also save every patient's prediction there (see save_volume)."""
     from src.postprocess import clean_volume
     from src import lesions as L
     from src import lits_metrics as LM
@@ -181,8 +215,11 @@ def volume_scores(model, loader, device, class_names, keys, min_tumor_voxels=0):
     vols = getattr(ds, "volumes", None)
     tumour = class_names.index("tumor") if "tumor" in class_names else None
     do_lesions = vols is not None and tumour is not None
+    save = save_dir is not None and do_lesions
     raw, cleaned, les_raw, les_cln, lits_raw, lits_cln = {}, {}, {}, {}, {}, {}
-    for k, gt, pr in predicted_volumes(model, loader, device, keys):
+    for k, gt, pr, *prob in predicted_volumes(model, loader, device, keys, with_prob=save):
+        if save:
+            save_volume(Path(save_dir), k, gt, pr, prob[0], LM.voxel_spacing(vols[k], ds.image_size))
         pc = clean_volume(pr, min_tumor_voxels)
         raw[k] = volume_confusion(gt, pr, n)
         cleaned[k] = volume_confusion(gt, pc, n)

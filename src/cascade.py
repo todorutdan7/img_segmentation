@@ -219,10 +219,11 @@ class LiverCropDataset(NiftiSliceDataset):
         return x, y
 
     @torch.no_grad()
-    def full_batch(self, logits, i0):
+    def full_batch(self, logits, i0, with_prob=False):
         """model output for items i0.. -> (prediction, truth) on the full slice:
-        the logits shrunk back to the box, pasted into an empty slice, argmax"""
-        preds, truths = [], []
+        the logits shrunk back to the box, pasted into an empty slice, argmax.
+        with_prob: also the tumour probability (0 outside the box), third"""
+        preds, truths, probs = [], [], []
         for b in range(logits.shape[0]):
             key, z = self.pairs[i0 + b]
             if key not in self._maps:
@@ -236,11 +237,17 @@ class LiverCropDataset(NiftiSliceDataset):
                 lg = F.interpolate(lg, size=(y1 - y0, x1 - x0), mode="bilinear", align_corners=False)
             full = torch.zeros((size, size), dtype=torch.long)
             full[y0:y1, x0:x1] = lg.argmax(1)[0].cpu()
+            if with_prob:
+                pm = torch.zeros((size, size))
+                pm[y0:y1, x0:x1] = torch.softmax(lg, dim=1)[0, 2].cpu()
+                probs.append(pm)
             t = torch.from_numpy(lab[z].astype(np.int64))
             if self.liver_only:
                 t = (t > 0).long()
             preds.append(full)
             truths.append(t)
+        if with_prob:
+            return torch.stack(preds), torch.stack(truths), torch.stack(probs)
         return torch.stack(preds), torch.stack(truths)
 
 
