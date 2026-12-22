@@ -341,6 +341,7 @@ def plot_dice_bars(metrics, class_names, out_path):
 
 @torch.no_grad()  # disables gradient tracking to save memory and speed up evaluation
 def plot_predictions(model, loader, device, class_names, out_path, n_images=6, prefer_foreground=True):
+    from torch.utils.data import default_collate
     from src.data import denormalize
 
     # Put the model in evaluation mode (turns off layers like dropout)
@@ -352,7 +353,10 @@ def plot_predictions(model, loader, device, class_names, out_path, n_images=6, p
     # identify which class ID belongs to the tumor (2 in this case)
     tum_cls = len(class_names) - 1 if len(class_names) > 2 else None
 
-    # create empty lists ("pools") to hold candidate images for plotting
+    # create empty lists ("pools") of candidate slices: (Dice, position in the
+    # dataset). Not the images: at 512 px a slice's image, truth and prediction
+    # are 5 MB, 20 GB for the 4,135 slices of one fold, and systemd-oomd killed
+    # runs on ws11 (31 GB) for it. The few slices picked are loaded again below
     fg_pool, tum_pool = [], []
 
     # helper function to calculate the Dice score for a single 2D image slice
@@ -364,6 +368,7 @@ def plot_predictions(model, loader, device, class_names, out_path, n_images=6, p
 
     # STEP 1: SCAN THE DATASET & FILTER IMAGES
 
+    i = 0           # the loader must not shuffle: its i-th slice is dataset item i
     for x, y in loader:
         # generate predictions for this batch
         pred = model(x.to(device, non_blocking=True)).argmax(1).cpu()
@@ -371,7 +376,6 @@ def plot_predictions(model, loader, device, class_names, out_path, n_images=6, p
         # look at each individual image in the batch
         for b in range(x.size(0)):
             gt, pr = y[b], pred[b]
-            item = (denormalize(x[b, x.shape[1] // 2]), gt, pr)   # middle channel = the slice itself (2.5D)
 
             # FILTER 1: FOREGROUND
             # only keep slices that have at least 200 pixels of actual anatomy
@@ -379,27 +383,33 @@ def plot_predictions(model, loader, device, class_names, out_path, n_images=6, p
             if not prefer_foreground or int((gt > 0).sum()) >= 200:
                 d = dice_of(gt > 0, pr > 0)
                 if d is not None:
-                    fg_pool.append((d, item))
+                    fg_pool.append((d, i + b))
 
             # FILTER 2: TUMOR
             # if the slice has at least 50 pixels of tumor, add it to a special tumor pool
             if tum_cls is not None and int((gt == tum_cls).sum()) >= 50:
                 d = dice_of(gt == tum_cls, pr == tum_cls)
                 if d is not None:
-                    tum_pool.append((d, item))
+                    tum_pool.append((d, i + b))
+        i += x.size(0)
 
     # FALLBACK: if the dataset is totally empty or weird, just grab the first batch of images
     if not fg_pool:
-        for x, y in loader:
-            pred = model(x.to(device)).argmax(1).cpu()
-            for b in range(min(x.size(0), n_images)):
-                fg_pool.append((0.0, (denormalize(x[b, x.shape[1] // 2]), y[b], pred[b])))
-            break
+        fg_pool = [(0.0, j) for j in range(min(len(loader.dataset), loader.batch_size, n_images))]
     if not fg_pool:
         print("[eval] no samples to plot")
         return None
 
     # STEP 2: IMAGE SELECTION
+
+    def load(j):
+        """slice j again: (image, truth, prediction). Its whole batch is
+        predicted, as in the scan above, so the prediction is the same one"""
+        ds, first = loader.dataset, j - j % loader.batch_size
+        x, y = default_collate([ds[n] for n in range(first, min(first + loader.batch_size, len(ds)))])
+        pred = model(x.to(device)).argmax(1).cpu()
+        b = j - first
+        return denormalize(x[b, x.shape[1] // 2]), y[b], pred[b]     # middle channel = the slice itself (2.5D)
 
     # this helper function picks the "Best", "Typical" (Average), and "Worst" predictions
 
@@ -422,7 +432,8 @@ def plot_predictions(model, loader, device, class_names, out_path, n_images=6, p
             i = min(max(i, 0), n - 1)
             if i in seen: continue
             seen.add(i)
-            d, (img, gt, pr) = pool[i]
+            d, j = pool[i]
+            img, gt, pr = load(j)
             # pack it up: Image, Ground Truth, Prediction, Dice Score, Label, Metric Name
             out.append((img, gt, pr, d, f"{label} · {nm}", metric))
         return out
