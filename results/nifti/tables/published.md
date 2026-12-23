@@ -42,6 +42,10 @@ The test scans have thicker slices (median 1.5 vs 1.0 mm), more tumours (median 
 | X. Li, H-DenseUNet (MICCAI 2017, 2nd) | 0.686 | 1.073 | 5.164 | 0.426 | 0.515 | 0.150 | 0.544 | 0.907 |
 | F. Isensee, nnU-Net (MICCAI 2018, 1st) | 0.739 | 0.903 | -0.074 | 0.502 | 0.554 | 0.239 | 0.564 | 0.915 |
 | D. Xu (MICCAI 2018, 2nd) | 0.721 | 0.896 | -0.002 | 0.549 | 0.503 | 0.149 | 0.475 | 0.937 |
+| **Ours, 5-fold: U-Net 2D** | 0.446 | 0.931 | 0.174 | 0.121 | 0.269 | 0.100 | 0.449 | 0.685 |
+| **Ours, 5-fold: U-Net R50 2.5D, lr 1e-4** | 0.512 | 0.855 | 0.129 | 0.209 | 0.331 | 0.152 | 0.530 | 0.760 |
+| **Ours, 5-fold: U-Net R50 2.5D, lr 1e-4, liver crop** | 0.545 | 0.870 | 0.081 | 0.218 | 0.361 | 0.154 | 0.581 | 0.801 |
+| **Ours, 5-fold: U-Net R50 2.5D, lr 1e-4, liver crop + flips** | 0.574 | 0.831 | 0.090 | 0.244 | 0.368 | 0.159 | 0.590 | 0.800 |
 
 Challenge rows: Bilic et al. 2023, Table 7 (the winners and runners-up). A lesion is detected when its 3D piece overlaps the predicted one with IoU > 0.5; precision and recall are counted over all scans. Our rows use the same definitions through a port of the challenge's scoring code (src/lits_metrics.py), but on the 131 labelled scans in 5-fold cross-validation, not on the 70 test scans, so they are context, not a ranking. The paper does not say how a lesion's diameter is measured; we use the diameter of a sphere of the same volume.
 

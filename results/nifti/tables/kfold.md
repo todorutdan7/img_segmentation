@@ -21,7 +21,7 @@ Paired differences on the same patients:
 
 | Model | Lesions found | Half found | < 0.1 mL found | False pieces | Params (M) | Min / epoch |
 |---|---:|---:|---:|---:|---:|---:|
-| U-Net 2D | - | - | - | - | 7.8 | 9.6 |
+| U-Net 2D | 657 (63%) | 390 | 47 of 284 | 1237 | 7.8 | 9.6 |
 | U-Net R50 2.5D, lr 1e-4 | 702 (68%) | 464 | 68 of 284 | 708 | 32.5 | 10.9 |
 | U-Net R50 2.5D, lr 1e-4, liver crop | 737 (71%) | 502 | 74 of 284 | 748 | 32.5 | 11.2 |
 | U-Net R50 2.5D, lr 1e-4, liver crop + flips | 742 (72%) | 516 | 81 of 284 | 625 | 32.5 | 11.2 |
@@ -30,10 +30,10 @@ Paired differences on the same patients:
 
 | Model | Liver + tumour Dice / case | Liver ASSD (mm) | Lesion ASSD (mm) | Lesion RVD | Detection precision | Detection recall | F1 < 10 mm | F1 10-20 mm | F1 > 20 mm | Tumour burden RMSE |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| U-Net 2D | - | - | - | - | - | - | - | - | - | - |
-| U-Net R50 2.5D, lr 1e-4 | - | - | - | - | - | - | - | - | - | - |
-| U-Net R50 2.5D, lr 1e-4, liver crop | - | - | - | - | - | - | - | - | - | - |
-| U-Net R50 2.5D, lr 1e-4, liver crop + flips | - | - | - | - | - | - | - | - | - | - |
+| U-Net 2D | 0.933 | 2.811 | 0.931 | 0.174 | 0.121 | 0.269 | 0.100 | 0.449 | 0.685 | 0.100 |
+| U-Net R50 2.5D, lr 1e-4 | 0.942 | 2.630 | 0.855 | 0.129 | 0.209 | 0.331 | 0.152 | 0.530 | 0.760 | 0.035 |
+| U-Net R50 2.5D, lr 1e-4, liver crop | 0.955 | 1.922 | 0.870 | 0.081 | 0.218 | 0.361 | 0.154 | 0.581 | 0.801 | 0.031 |
+| U-Net R50 2.5D, lr 1e-4, liver crop + flips | 0.956 | 1.894 | 0.831 | 0.090 | 0.244 | 0.368 | 0.159 | 0.590 | 0.800 | 0.031 |
 
 Notes:
 
